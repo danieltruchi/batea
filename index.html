@@ -226,7 +226,7 @@ button:not(:disabled):active,a:active,select:active{opacity:.55}
 .n-err{margin:16px 0 0;color:var(--accent);font-size:13px;font-weight:600}
 
 /* ---------- marca chica fija arriba (aparece al scrollear Colección) ---------- */
-.minibar{position:fixed;left:0;right:0;top:0;z-index:11;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top,0px)) 16px 8px;display:flex;justify-content:center;
+.minibar{position:fixed;left:0;right:0;top:0;z-index:11;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top,0px) + var(--blur-gap)) 16px 8px;display:flex;justify-content:center;
   opacity:0;transform:translateY(-8px);visibility:hidden;pointer-events:none;transition:opacity .2s,transform .2s,visibility .2s}
 .minibar.show{opacity:1;transform:none;visibility:visible}
 .minibar span{font-family:var(--display);font-size:26px;line-height:1;text-transform:uppercase;letter-spacing:-.01em;display:flex;align-items:flex-end}
@@ -419,7 +419,7 @@ textarea.field{min-height:180px;font-family:ui-monospace,Menlo,monospace;font-si
 "use strict";
 
 /* ---------- utilidades ---------- */
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.3.0";
 const API = "https://api.discogs.com";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1851,6 +1851,65 @@ function showApp() {
     if (dy > 110 || v > 0.7) closeSheet();
   };
   sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
+})();
+
+/* ---------- volver con el dedo desde el borde izquierdo ---------- */
+(() => {
+  const EDGE = 28;
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = "idle", back = null, box = null;
+  function backControl() {
+    if ($("#sheet").classList.contains("open")) { const b = $("#sheetBack"); return b && !b.hidden ? b : null; }
+    if (S.tab === "listen" && curMood) return document.querySelector('#mastL [data-act="moods"]');
+    if (S.tab === "add" && A.mode !== "idle") return $("#btnBack") || document.querySelector('#mastL [data-act="newsearch"]');
+    return null;
+  }
+  const target = () => $("#sheet").classList.contains("open") ? $("#sheetBody") : $("main");
+  document.addEventListener("touchstart", e => {
+    mode = "no";
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (t.clientX > EDGE) return;
+    back = backControl(); if (!back) return;
+    x0 = t.clientX; y0 = t.clientY; t0 = e.timeStamp; dx = 0; mode = "idle";
+  }, {passive: true});
+  document.addEventListener("touchmove", e => {
+    if (mode === "no") return;
+    const t = e.touches[0], ddx = t.clientX - x0, ddy = t.clientY - y0;
+    if (mode === "idle") {
+      if (Math.abs(ddx) < 8 && Math.abs(ddy) < 8) return;
+      if (ddx > 0 && ddx > Math.abs(ddy) * 1.2) { mode = "drag"; box = target(); box.style.transition = "none"; }
+      else { mode = "no"; return; }
+    }
+    dx = Math.max(0, ddx);
+    e.preventDefault();
+    box.style.transform = "translateX(" + dx + "px)";
+    box.style.opacity = String(Math.max(0.25, 1 - dx / 420));
+  }, {passive: false});
+  const end = e => {
+    if (mode !== "drag") { mode = "idle"; return; }
+    mode = "idle";
+    const b = box, v = dx / Math.max(1, e.timeStamp - t0);
+    if (dx > 90 || v > 0.6) {
+      // sale hacia la derecha, vuelve la pantalla anterior y entra desde la izquierda
+      b.style.transition = "transform .16s ease-in, opacity .16s";
+      b.style.transform = "translateX(40%)"; b.style.opacity = "0";
+      setTimeout(() => {
+        const c = backControl(); if (c) c.click();
+        const nb = target();
+        [b, nb].forEach(x => { x.style.transition = "none"; x.style.transform = ""; x.style.opacity = ""; });
+        nb.style.transform = "translateX(-28px)"; nb.style.opacity = "0";
+        void nb.offsetWidth;
+        nb.style.transition = "transform .2s ease-out, opacity .2s";
+        nb.style.transform = ""; nb.style.opacity = "";
+        setTimeout(() => { nb.style.transition = ""; }, 240);
+      }, 170);
+    } else {
+      b.style.transition = "transform .2s ease-out, opacity .2s";
+      b.style.transform = ""; b.style.opacity = "";
+      setTimeout(() => { b.style.transition = ""; }, 240);
+    }
+  };
+  document.addEventListener("touchend", end); document.addEventListener("touchcancel", end);
 })();
 
 /* ---------- eventos ---------- */
