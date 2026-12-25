@@ -318,6 +318,11 @@ textarea.field{min-height:180px;font-family:ui-monospace,Menlo,monospace;font-si
 .cr .v{font-size:12.5px;font-weight:700;margin-top:2px;overflow-wrap:anywhere}
 .cr .v small{font-size:10.5px;font-weight:400;color:var(--muted)}
 .cr .more{grid-column:1/-1;margin-top:0;justify-self:start}
+/* ficha de un disco que tengo: cada bloque lleva solo su línea de arriba (sin líneas dobles) */
+.have .tl li:last-child{border-bottom:0}
+.have .dgrid{border-bottom:0}
+.have .cr{border-bottom:0;padding-bottom:0}
+.have .notes-link{border-bottom:0}
 .extra .related:first-child{margin-top:22px}
 .meta{font-size:12.5px;color:var(--muted)}
 </style>
@@ -419,7 +424,7 @@ textarea.field{min-height:180px;font-family:ui-monospace,Menlo,monospace;font-si
 "use strict";
 
 /* ---------- utilidades ---------- */
-const APP_VERSION = "2.3.0";
+const APP_VERSION = "2.4.1";
 const API = "https://api.discogs.com";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -893,13 +898,17 @@ function creditsHTML(data) {
 }
 function fillExtra(el, data) {
   if (!el || !el.isConnected) return;
-  const html = tracklistHTML(data) + creditsHTML(data);
-  el.innerHTML = html || '<p class="hint" style="margin-top:22px">Discogs no tiene tracklist ni créditos de esta edición.</p>';
-  const more = el.querySelector("[data-allcr]");
-  if (more) more.addEventListener("click", () => { el.querySelectorAll(".cr > div[hidden]").forEach(d => d.hidden = false); more.remove(); });
+  const split = el.id === "dTracks" && $("#dCreds");
+  const html = split ? tracklistHTML(data) : tracklistHTML(data) + creditsHTML(data);
+  const cr = split ? creditsHTML(data) : "";
+  el.innerHTML = html || (cr ? "" : '<p class="hint" style="margin-top:22px">Discogs no tiene tracklist ni créditos de esta edición.</p>');
+  if (split) $("#dCreds").innerHTML = cr;
+  const box = split ? $("#dCreds") : el;
+  const more = box.querySelector("[data-allcr]");
+  if (more) more.addEventListener("click", () => { box.querySelectorAll(".cr > div[hidden]").forEach(d => d.hidden = false); more.remove(); });
 }
 async function loadExtra(rid) {
-  const el = $("#dExtra"); if (!el) return;
+  const el = $("#dExtra") || $("#dTracks"); if (!el) return;
   if (relCache[rid]) { fillExtra(el, relCache[rid]); return; }
   try { fillExtra(el, cacheRelease(await api("/releases/" + rid))); }
   catch (e) { if (el.isConnected) el.innerHTML = '<p class="hint" style="margin-top:22px">No se pudo traer el tracklist y los créditos. Probá de nuevo con conexión.</p>'; }
@@ -1073,18 +1082,20 @@ function openItem(iid, nav) {
   const opts = '<option value="">' + esc(auto) + "</option>" +
     GENRES.concat(custom).filter(g => g !== auto || cur === g).map(g => '<option value="' + esc(g) + '"' + (cur === g ? " selected" : "") + ">" + esc(g) + "</option>").join("") +
     '<option value="__new">Otro género…</option>';
-  sheet(
+  const headHTML =
     '<div class="d-cover' + (it.img ? "" : " empty") + '">' + (it.img ? '<img referrerpolicy="no-referrer" alt="" src="' + esc(it.img) + '">' : "") + "</div>" +
     '<p class="d-artist">' + esc(it.artist) + "</p>" +
     '<h2 class="d-title" id="dTitle">' + esc(it.title) + "</h2>" +
-    yearRow(y, it.year, it.want ? "Esta edición" : "Tu edición", it.mid ? !!S.years[it.mid] : true) +
-    '<div class="dgrid">' +
+    yearRow(y, it.year, it.want ? "Esta edición" : "Tu edición", it.mid ? !!S.years[it.mid] : true);
+  const gridHTML =
+    '<div class="dgrid"' + (it.want ? "" : ' style="margin-top:22px"') + '>' +
       cell("Sello", it.label) + cell("Catálogo", it.catno) + cell("Formato", it.fmt) +
       cell("Estilos", (it.styles || []).join(", "), "span2") +
       '<div><div class="k"><label for="genreSel">Género</label></div><select class="gsel" id="genreSel" aria-label="Género en Batea">' + opts + "</select>" +
         (cur ? '<span class="gauto">Automático: ' + esc(auto) + "</span>" : "") + "</div>" +
-    "</div>" +
-    '<div class="d-acts">' +
+    "</div>";
+  const actsHTML =
+    '<div class="d-acts"' + (it.want ? "" : ' style="margin-top:22px"') + '>' +
       (it.want ? '<button class="btn accent big" id="btnGotIt">Ya lo tengo</button>' : "") +
       '<a class="btn solid big" id="btnAM" href="' + esc(amSearchUrl(it)) + '" target="_blank" rel="noopener">Escuchar en Apple Music</a>' +
       (it.want ? '<a class="btn quiet big" href="' + esc(mlSearchUrl(it)) + '" target="_blank" rel="noopener">Buscar en Mercado Libre</a>' : "") +
@@ -1092,10 +1103,15 @@ function openItem(iid, nav) {
         '<a class="btn" href="https://www.discogs.com/release/' + it.rid + '" target="_blank" rel="noopener">Ver en Discogs</a>' +
         '<button class="btn redtext" id="btnRemove">' + (it.want ? "Sacar de la lista" : "Quitar") + "</button>" +
       "</div>" +
-    "</div>" + relatedHTML(it) +
-    '<div class="extra" id="dExtra"><p class="loading" style="margin-top:22px">Trayendo tracklist y créditos</p></div>' +
-    '<button class="notes-link" type="button" id="btnNotes"><em>Notas de tapa<span class="dot"></span></em><span class="u">' + (notesCache[it.rid] ? "Leer" : "Escribir") + "</span></button>"
+    "</div>";
+  const notesHTMLBtn = '<button class="notes-link" type="button" id="btnNotes"><em>Notas de tapa<span class="dot"></span></em><span class="u">' + (notesCache[it.rid] ? "Leer" : "Escribir") + "</span></button>";
+  const loadingHTML = '<p class="loading" style="margin-top:22px">Trayendo tracklist y créditos</p>';
+  // Lo que quiero: primero escuchar / comprar / quitar. Lo que tengo: primero navegar el disco, botones al final.
+  sheet(it.want
+    ? headHTML + gridHTML + actsHTML + relatedHTML(it) + '<div class="extra" id="dExtra">' + loadingHTML + "</div>" + notesHTMLBtn
+    : headHTML + relatedHTML(it) + '<div class="extra" id="dTracks">' + loadingHTML + "</div>" + gridHTML + '<div class="extra" id="dCreds"></div>' + notesHTMLBtn + actsHTML
   );
+  $("#sheetBody").classList.toggle("have", !it.want);
   $("#btnNotes").addEventListener("click", () => openNotes(it.iid));
   loadExtra(it.rid);
   $("#sheetLabel").textContent = it.want ? "Lo que quiero" : "Ficha";
@@ -1764,6 +1780,7 @@ async function openScanner() {
 let lastFocus = null;
 function sheet(html) {
   const sh = $("#sheet");
+  $("#sheetBody").className = "";
   $("#sheetBody").innerHTML = html;
   $("#sheetBack").hidden = true;
   $("#sheetLabel").textContent = "";
